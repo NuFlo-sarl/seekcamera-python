@@ -792,7 +792,9 @@ class SeekCameraManager(object):
         """Registers a user event callback function with the camera manager.
 
         The callback is fired every time the camera manager receives an event. Only one
-        event callback is allowed to be registered per camera manager.
+        event callback is allowed to be registered per camera manager. The SDK 5.1
+        rejects a second registration, and the first callback stays active with its
+        user data.
 
         Parameters
         ----------
@@ -810,14 +812,13 @@ class SeekCameraManager(object):
         ------
         SeekCameraInvalidParameterError
             If the callback is not callable.
+        SeekCameraNotSupportedError
+            If the SDK rejects the callback because one is already registered.
         SeekCameraError
             If an error occurs while registering the event callback.
         """
         if not callable(callback):
             raise SeekCameraInvalidParameterError
-
-        self._user_data = user_data
-        self._event_callback = callback
 
         def _event_callback(camera, event_type, event_status, _user_data):
             camera_ = SeekCamera(camera)
@@ -825,28 +826,31 @@ class SeekCameraManager(object):
 
             if event_type_ == SeekCameraManagerEvent.CONNECT:
                 self._cameras.append(camera)
-                self._event_callback(camera_, event_type_, None, self._user_data)
+                callback(camera_, event_type_, None, user_data)
             elif event_type_ == SeekCameraManagerEvent.DISCONNECT:
                 # The SDK frees the camera once this event has been handled, so it has
                 # to leave the list also if the user callback raises.
                 try:
-                    self._event_callback(camera_, event_type_, None, self._user_data)
+                    callback(camera_, event_type_, None, user_data)
                 finally:
                     self._cameras[:] = [c for c in self._cameras if c != camera]
             elif event_type_ == SeekCameraManagerEvent.ERROR:
                 error = error_from_status(event_status)
-                self._event_callback(camera_, event_type_, error, self._user_data)
+                callback(camera_, event_type_, error, user_data)
             elif event_type_ == SeekCameraManagerEvent.READY_TO_PAIR:
                 self._cameras.append(camera)
-                self._event_callback(camera_, event_type_, None, self._user_data)
+                callback(camera_, event_type_, None, user_data)
 
-        self._event_callback_ctypes = _event_callback
         status = _clib.cseekcamera_manager_register_event_callback(
-            self._manager, self._event_callback_ctypes, self._user_data
+            self._manager, _event_callback, user_data
         )
-
+        # Keep the old callback if the SDK rejects the new one: it is still in use.
         if is_error(status):
             raise error_from_status(status)
+
+        self._user_data = user_data
+        self._event_callback = callback
+        self._event_callback_ctypes = _event_callback
 
 
 class SeekCamera(object):
@@ -1511,7 +1515,9 @@ class SeekCamera(object):
         """Registers a user frame available callback function with the camera.
 
         The callback is fired every time a new frame is available. There can only be
-        one registered frame available callback at a time.
+        one registered frame available callback at a time. The SDK 5.1 rejects a second
+        registration, also after the capture session has stopped, and the first callback
+        stays active with its user data.
 
         Parameters
         ----------
@@ -1524,27 +1530,27 @@ class SeekCamera(object):
         ------
         SeekCameraInvalidParameterError
             1) If the callback is not callable.
+        SeekCameraNotSupportedError
+            If the SDK rejects the callback because one is already registered.
         SeekCameraError
             If an error occurs.
         """
         if not callable(callback):
             raise SeekCameraInvalidParameterError
 
-        self._user_data = user_data
-        self._frame_available_callback = callback
-
         def _frame_available_callback(_camera, camera_frame, _user_data):
-            self._frame_available_callback(
-                self, SeekCameraFrame(camera_frame), self._user_data
-            )
+            callback(self, SeekCameraFrame(camera_frame), user_data)
 
-        self._frame_available_callback_ctypes = _frame_available_callback
         status = _clib.cseekcamera_register_frame_available_callback(
-            self._camera, self._frame_available_callback_ctypes, self._user_data
+            self._camera, _frame_available_callback, user_data
         )
-
+        # Keep the old callback if the SDK rejects the new one: it is still in use.
         if is_error(status):
             raise error_from_status(status)
+
+        self._user_data = user_data
+        self._frame_available_callback = callback
+        self._frame_available_callback_ctypes = _frame_available_callback
 
     @property
     def color_palette(self) -> SeekCameraColorPalette:

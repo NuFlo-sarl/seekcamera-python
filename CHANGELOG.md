@@ -31,6 +31,7 @@ Highlights
 * Bug fix for `SeekCameraColorPaletteData`: every iteration has an iterator of its own (nested loops ended early), any iterable is accepted as data and copied, `__next__` is removed
 * `set_color_palette_data` raises `SeekCameraInvalidParameterError` if the palette data does not have 256 color values
 * Type hints for the public API; the package is marked as typed (`py.typed`) and lists its API in `__all__`
+* Bug fix for a crash after the SDK rejected a second frame or event callback, as the SDK 5.1.0 does: the first callback was freed while the SDK still used it; now it stays active with its user data, and the rejected registration raises `SeekCameraNotSupportedError` as before
 
 # v1.3.0
 

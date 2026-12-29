@@ -977,37 +977,35 @@ def cseekcamera_manager_destroy(manager):
 
 
 def cseekcamera_manager_register_event_callback(manager, callback, user_data):
-    manager.user_data = user_data
-    manager.event_callback = callback
-
     def _event_callback(camera, event_type, event_status, _user_data):
         camera_ = CSeekCamera(camera)
 
         if event_type == 0:  # Connect
             manager.cameras.append(camera_)
-            manager.event_callback(camera_, event_type, event_status, manager.user_data)
+            callback(camera_, event_type, event_status, user_data)
         elif event_type == 1:  # Disconnect
             # The SDK frees the camera once this event has been handled, so it has to
             # leave the list also if the user callback raises.
             try:
-                manager.event_callback(
-                    camera_, event_type, event_status, manager.user_data
-                )
+                callback(camera_, event_type, event_status, user_data)
             finally:
                 manager.cameras[:] = [c for c in manager.cameras if c != camera_]
         elif event_type == 2:  # Error
-            manager.event_callback(camera_, event_type, event_status, manager.user_data)
+            callback(camera_, event_type, event_status, user_data)
         elif event_type == 3:  # Ready to pair
             manager.cameras.append(camera_)
-            manager.event_callback(camera_, event_type, event_status, manager.user_data)
+            callback(camera_, event_type, event_status, user_data)
 
-    manager.event_callback_cdll = _SEEKCAMERA_MANAGER_EVENT_CALLBACK_T(_event_callback)
-
-    return _cdll.seekcamera_manager_register_event_callback(
-        manager.pointer,
-        manager.event_callback_cdll,
-        ctypes.py_object(manager.user_data),
+    callback_cdll = _SEEKCAMERA_MANAGER_EVENT_CALLBACK_T(_event_callback)
+    status = _cdll.seekcamera_manager_register_event_callback(
+        manager.pointer, callback_cdll, ctypes.py_object(user_data)
     )
+    # Keep the old callback if the SDK rejects the new one: it is still in use.
+    if status == 0:
+        manager.user_data = user_data
+        manager.event_callback = callback
+        manager.event_callback_cdll = callback_cdll
+    return status
 
 
 def cseekcamera_manager_get_event_str(event):
@@ -1183,19 +1181,19 @@ def cseekcamera_capture_session_stop(camera):
 
 
 def cseekcamera_register_frame_available_callback(camera, callback, user_data):
-    camera.user_data = user_data
-    camera.event_callback = callback
-
     def _frame_available_callback(_camera, camera_frame, _user_data):
-        camera.event_callback(camera, CSeekCameraFrame(camera_frame), camera.user_data)
+        callback(camera, CSeekCameraFrame(camera_frame), user_data)
 
-    camera.event_callback_cdll = _SEEKCAMERA_FRAME_AVAILABLE_CALLBACK_T(
-        _frame_available_callback
+    callback_cdll = _SEEKCAMERA_FRAME_AVAILABLE_CALLBACK_T(_frame_available_callback)
+    status = _cdll.seekcamera_register_frame_available_callback(
+        camera.pointer, callback_cdll, ctypes.py_object(user_data)
     )
-
-    return _cdll.seekcamera_register_frame_available_callback(
-        camera.pointer, camera.event_callback_cdll, ctypes.py_object(camera.user_data)
-    )
+    # Keep the old callback if the SDK rejects the new one: it is still in use.
+    if status == 0:
+        camera.user_data = user_data
+        camera.frame_available_callback = callback
+        camera.frame_available_callback_cdll = callback_cdll
+    return status
 
 
 def cseekcamera_get_color_palette(camera):
